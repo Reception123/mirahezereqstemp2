@@ -1,0 +1,486 @@
+<?php
+
+declare( strict_types = 1 );
+
+namespace Miraheze\MirahezeRequests\Specials\Viewer;
+
+use MediaWiki\CommentStore\CommentStore;
+use MediaWiki\Context\IContextSource;
+use MediaWiki\Html\Html;
+use MediaWiki\HTMLForm\HTMLForm;
+use MediaWiki\Linker\Linker;
+use MediaWiki\Logging\ManualLogEntry;
+use MediaWiki\Message\Message;
+use MediaWiki\SpecialPage\SpecialPage;
+use MediaWiki\Status\Status;
+use MediaWiki\Title\Title;
+use MediaWiki\User\ActorStoreFactory;
+use MediaWiki\User\UserGroupAssignmentService;
+use MediaWiki\User\UserGroupAssignmentServiceBase;
+use MediaWiki\User\UserGroupManagerFactory;
+use Miraheze\MirahezeRequests\FieldValidator;
+use Miraheze\MirahezeRequests\MirahezeRequestsStatus;
+use Miraheze\MirahezeRequests\OOUIHTMLFormTabs;
+use Miraheze\MirahezeRequests\Requests\RequestLocalPermissionsManager;
+use OOUI\HtmlSnippet;
+use OOUI\MessageWidget;
+
+class RequestLocalPermissionsViewer extends RequestViewer {
+
+	public function __construct(
+		private readonly IContextSource $context,
+		private readonly ActorStoreFactory $actorStoreFactory,
+		private readonly UserGroupManagerFactory $userGroupManagerFactory,
+		private readonly UserGroupAssignmentService $userGroupAssignmentService,
+		private readonly RequestLocalPermissionsManager $requestManager,
+	) {
+	}
+
+	/** @inheritDoc */
+	public function getFormDescriptor(): array {
+		if ( !$this->requestManager->exists() ) {
+			$this->context->getOutput()->addHTML(
+				Html::errorBox( $this->context->msg( 'mirahezerequests-notfound' )->escaped() )
+			);
+			return [];
+		}
+
+		// Requesters, handlers and those allowed to comment can view the request.
+		if ( !$this->canComment() ) {
+			$this->context->getOutput()->addHTML(
+				Html::errorBox( $this->context->msg( 'mirahezerequests-nopermission' )->escaped() )
+			);
+			return [];
+		}
+
+		$requester = $this->requestManager->getRequester();
+		$language = $this->context->getLanguage();
+		$user = $this->context->getUser();
+
+		$formDescriptor = [
+			'wiki' => [
+				'label-message' => 'requestlocalpermissions-wiki',
+				'type' => 'text',
+				'readonly' => true,
+				'section' => 'details',
+				'default' => $this->requestManager->getWiki(),
+			],
+			'username' => [
+				'label-message' => 'requestlocalpermissions-username',
+				'type' => 'text',
+				'readonly' => true,
+				'section' => 'details',
+				'default' => $this->requestManager->getUsername(),
+			],
+			'action' => [
+				'label-message' => 'requestlocalpermissions-action',
+				'type' => 'text',
+				'readonly' => true,
+				'section' => 'details',
+				'default' => $this->context->msg(
+					'requestlocalpermissions-action-' . $this->requestManager->getAction()
+				)->text(),
+			],
+			'permissions' => [
+				'label-message' => 'requestlocalpermissions-permissions',
+				'type' => 'text',
+				'readonly' => true,
+				'section' => 'details',
+				'default' => $language->commaList(
+					array_map( $language->getGroupName( ... ), $this->requestManager->getPermissions() )
+				),
+			],
+		];
+
+		$expiry = $this->requestManager->getExpiry();
+		if ( $expiry !== null ) {
+			$formDescriptor['duration'] = [
+				'label-message' => 'requestlocalpermissions-duration',
+				'type' => 'text',
+				'readonly' => true,
+				'section' => 'details',
+				'default' => $expiry,
+			];
+		}
+
+		$link = $this->requestManager->getLink();
+		if ( $link !== null ) {
+			$formDescriptor['link'] = [
+				'label-message' => 'requestlocalpermissions-link',
+				'type' => 'info',
+				'section' => 'details',
+				'default' => Html::element(
+					'a',
+					[ 'href' => $link, 'class' => 'external', 'rel' => 'nofollow' ],
+					$link
+				),
+				'raw' => true,
+			];
+		}
+
+		$formDescriptor += [
+			'requester' => [
+				'label-message' => 'mirahezerequests-label-requester',
+				'type' => 'info',
+				'section' => 'details',
+				'default' => htmlspecialchars( $requester->getName() ) .
+					Linker::userToolLinks( $requester->getId(), $requester->getName() ),
+				'raw' => true,
+			],
+			'requestedDate' => [
+				'label-message' => 'mirahezerequests-label-requested-date',
+				'type' => 'info',
+				'section' => 'details',
+				'default' => $language->userTimeAndDate( $this->requestManager->getTimestamp(), $user ),
+			],
+			'reason' => [
+				'label-message' => 'requestlocalpermissions-reason',
+				'type' => 'textarea',
+				'rows' => 4,
+				'readonly' => true,
+				'section' => 'details',
+				'default' => $this->requestManager->getReason(),
+			],
+			'status' => [
+				'label-message' => 'mirahezerequests-label-status',
+				'type' => 'text',
+				'readonly' => true,
+				'section' => 'details',
+				'default' => $this->context->msg(
+					'mirahezerequests-status-' . $this->requestManager->getStatus()
+				)->text(),
+			],
+		];
+
+		$completedTimestamp = $this->requestManager->getCompletedTimestamp();
+		if ( $completedTimestamp !== null ) {
+			$formDescriptor['completedDate'] = [
+				'label-message' => 'mirahezerequests-label-completed-date',
+				'type' => 'info',
+				'section' => 'details',
+				'default' => $language->userTimeAndDate( $completedTimestamp, $user ),
+			];
+		}
+
+		$completedUser = $this->requestManager->getCompletedUser();
+		if ( $completedUser ) {
+			$formDescriptor['donetby'] = [
+				'label-message' => 'mirahezerequests-label-donetby',
+				'type' => 'info',
+				'section' => 'details',
+				'default' => htmlspecialchars( $completedUser->getName() ) .
+					Linker::userToolLinks( $completedUser->getId(), $completedUser->getName() ),
+				'raw' => true,
+			];
+		}
+
+		foreach ( $this->requestManager->getComments() as $comment ) {
+			$formDescriptor['comment-' . $comment['id']] = [
+				'type' => 'textarea',
+				'readonly' => true,
+				'section' => 'comments',
+				'rows' => 4,
+				'label-message' => [
+					'requestlocalpermissions-header-comment-withtimestamp',
+					$comment['user']->getName(),
+					$language->userTimeAndDate( $comment['timestamp'], $user ),
+				],
+				'default' => $comment['comment'],
+			];
+		}
+
+		$formDescriptor += [
+			'comment' => [
+				'type' => 'textarea',
+				'rows' => 4,
+				'label-message' => 'requestlocalpermissions-label-comment',
+				'section' => 'comments',
+				'maxlength' => FieldValidator::MAX_TEXT_LENGTH,
+				'validation-callback' => $this->isValidComment( ... ),
+			],
+			'submit-comment' => [
+				'type' => 'submit',
+				'buttonlabel-message' => 'requestlocalpermissions-label-add-comment',
+				'section' => 'comments',
+			],
+		];
+
+		if ( !$this->isHandler() || $this->requestManager->getStatus() !== MirahezeRequestsStatus::Pending->value ) {
+			return $formDescriptor;
+		}
+
+		return $formDescriptor + [
+			'handle-info' => [
+				'type' => 'info',
+				'default' => $this->getGroupsInfo(),
+				'raw' => true,
+				'section' => 'handling',
+			],
+			'submit-accept-reason' => [
+				'type' => 'text',
+				'label-message' => 'requestlocalpermissions-label-accept-reason',
+				'section' => 'handling',
+				'default' => $this->getDefaultAcceptReason(),
+				'maxlength' => CommentStore::COMMENT_CHARACTER_LIMIT,
+				'validation-callback' => fn ( ?string $reason, array $alldata ) =>
+					$this->isValidReason( $reason, $alldata, 'submit-accept', CommentStore::COMMENT_CHARACTER_LIMIT ),
+			],
+			'submit-accept' => [
+				'type' => 'submit',
+				'buttonlabel-message' => 'requestlocalpermissions-label-accept',
+				'section' => 'handling',
+			],
+			'submit-decline-reason' => [
+				'type' => 'text',
+				'label-message' => 'mirahezerequests-label-decline-reason',
+				'section' => 'handling',
+				'maxlength' => FieldValidator::MAX_TEXT_LENGTH,
+				'validation-callback' => fn ( ?string $reason, array $alldata ) =>
+					$this->isValidReason( $reason, $alldata, 'submit-decline', FieldValidator::MAX_TEXT_LENGTH ),
+			],
+			'submit-decline' => [
+				'type' => 'submit',
+				'flags' => [ 'destructive', 'primary' ],
+				'buttonlabel-message' => 'mirahezerequests-label-decline',
+				'section' => 'handling',
+			],
+		];
+	}
+
+	/**
+	 * The groups the requester has on the wiki, and the user's if the request is for someone else.
+	 */
+	private function getGroupsInfo(): string {
+		$username = $this->requestManager->getUsername();
+		$requesterName = $this->requestManager->getRequester()->getName();
+
+		$info = $this->getGroupsNotice( $requesterName );
+		if ( $username !== $requesterName ) {
+			$info .= $this->getGroupsNotice( $username );
+		}
+
+		return $info;
+	}
+
+	private function getGroupsNotice( string $username ): string {
+		$wiki = $this->requestManager->getWiki();
+		$language = $this->context->getLanguage();
+
+		$remoteUser = $this->actorStoreFactory->getUserIdentityLookup( $wiki )->getUserIdentityByName( $username );
+		$groups = $remoteUser ?
+			$this->userGroupManagerFactory->getUserGroupManager( $wiki )->getUserGroups( $remoteUser ) :
+			[];
+
+		return (string)new MessageWidget( [
+			'label' => new HtmlSnippet( $this->context->msg(
+				'requestlocalpermissions-info-groups',
+				$username,
+				$wiki,
+				$groups ?
+					$language->commaList( array_map( $language->getGroupName( ... ), $groups ) ) :
+					$this->context->msg( 'requestlocalpermissions-usergroups-none' )->text()
+			)->escaped() ),
+			'type' => 'notice',
+		] );
+	}
+
+	private function isHandler(): bool {
+		return $this->context->getAuthority()->isAllowed( 'handle-requestlocalpermissions' ) &&
+			!$this->context->getUser()->getBlock()?->isSitewide();
+	}
+
+	private function canComment(): bool {
+		return $this->isHandler() ||
+			$this->context->getUser()->equals( $this->requestManager->getRequester() ) ||
+			$this->context->getAuthority()->isAllowed( 'comment-requestlocalpermissions' );
+	}
+
+	/**
+	 * The message can be changed on the wiki, so handlers can have the reason filled in their way.
+	 */
+	private function getDefaultAcceptReason(): string {
+		$link = $this->requestManager->getLink();
+
+		return $this->context->msg(
+			$link === null ? 'requestlocalpermissions-reason-default' : 'requestlocalpermissions-reason-default-link',
+			$this->requestManager->getRequestUrl(),
+			(string)$link
+		)->inContentLanguage()->text();
+	}
+
+	private function isValidComment( ?string $comment, array $alldata ): Message|true {
+		if ( isset( $alldata['submit-comment'] ) && trim( $comment ?? '' ) === '' ) {
+			return $this->context->msg( 'htmlform-required' );
+		}
+
+		return FieldValidator::validateLength( $comment, FieldValidator::MAX_TEXT_LENGTH, $this->context );
+	}
+
+	private function isValidReason( ?string $reason, array $alldata, string $submit, int $maxLength ): Message|true {
+		if ( isset( $alldata[$submit] ) && trim( $reason ?? '' ) === '' ) {
+			return $this->context->msg( 'htmlform-required' );
+		}
+
+		return FieldValidator::validateLength( $reason, $maxLength, $this->context );
+	}
+
+	/** @inheritDoc */
+	public function getForm( int $requestId ): OOUIHTMLFormTabs {
+		$this->requestManager->getById( $requestId );
+
+		$formDescriptor = $this->getFormDescriptor();
+		$htmlForm = new OOUIHTMLFormTabs( $formDescriptor, $this->context, 'requestlocalpermissions-section' );
+
+		$htmlForm->setId( 'mirahezerequests-requestlocalpermissions-viewer' );
+		$htmlForm->suppressDefaultSubmit();
+		$htmlForm->setSubmitCallback( $this->submitForm( ... ) );
+
+		return $htmlForm;
+	}
+
+	/**
+	 * $form is required to match HTMLForm's submit-callback signature.
+	 * @param array $formData
+	 * @param HTMLForm $form @phan-unused-param
+	 */
+	protected function submitForm(
+		array $formData,
+		HTMLForm $form,
+	): bool|Status {
+		if ( isset( $formData['submit-comment'] ) ) {
+			if ( !$this->canComment() ) {
+				return Status::newFatal( 'mirahezerequests-nopermission' );
+			}
+
+			$user = $this->context->getUser();
+			$comment = trim( $formData['comment'] );
+
+			$this->requestManager->addComment( $comment, $user );
+			$this->requestManager->sendNotification( $comment, 'requestlocalpermissions-request-comment', $user );
+			$this->redirectToRequest();
+
+			return true;
+		}
+
+		// Non-handlers get no buttons, but could still post
+		if ( !$this->isHandler() ) {
+			return Status::newFatal( 'mirahezerequests-nopermission' );
+		}
+
+		if ( isset( $formData['submit-accept'] ) ) {
+			return $this->accept( trim( $formData['submit-accept-reason'] ) );
+		}
+
+		if ( isset( $formData['submit-decline'] ) ) {
+			return $this->decline( trim( $formData['submit-decline-reason'] ) );
+		}
+
+		return Status::newFatal( 'requestlocalpermissions-error-no-action' );
+	}
+
+	/**
+	 * Changes the groups from the central wiki, as Special:UserRights does,
+	 * so the change is logged there as well as on the target wiki.
+	 */
+	private function accept( string $reason ): Status|true {
+		$authority = $this->context->getAuthority();
+		$wiki = $this->requestManager->getWiki();
+		$username = $this->requestManager->getUsername();
+		$groups = $this->requestManager->getPermissions();
+		$grant = $this->requestManager->getAction() === 'grant';
+
+		$target = $this->actorStoreFactory->getUserIdentityLookup( $wiki )->getUserIdentityByName( $username );
+		if ( !$target ) {
+			return Status::newFatal( 'requestlocalpermissions-error-nouser', $username, $wiki );
+		}
+
+		$changeable = $this->userGroupAssignmentService->getChangeableGroups( $authority, $target );
+		$unchangeable = array_diff( $groups, $grant ? $changeable['add'] : $changeable['remove'] );
+		if ( $unchangeable ) {
+			return Status::newFatal(
+				'requestlocalpermissions-error-cannotchange',
+				$this->context->getLanguage()->commaList( $unchangeable ),
+				count( $unchangeable )
+			);
+		}
+
+		$expiry = $this->requestManager->getExpiry();
+		$timestamp = $expiry === null ? null : UserGroupAssignmentServiceBase::expiryToTimestamp( $expiry );
+		if ( $timestamp === false ) {
+			return Status::newFatal( 'requestlocalpermissions-error-expiry', (string)$expiry );
+		}
+
+		// claim first so no other handler acts meanwhile
+		$user = $this->context->getUser();
+		if ( !$this->requestManager->resolve( MirahezeRequestsStatus::Complete->value, $user ) ) {
+			return Status::newFatal( 'mirahezerequests-status-conflict' );
+		}
+
+		$completed = false;
+		try {
+			$this->userGroupAssignmentService->saveChangesToUserGroups(
+				$authority,
+				$target,
+				$grant ? $groups : [],
+				$grant ? [] : $groups,
+				$grant ? array_fill_keys( $groups, $timestamp ) : [],
+				$reason
+			);
+			$completed = true;
+		} finally {
+			// don't leave the request resolved if the rights were not changed
+			if ( !$completed ) {
+				$this->requestManager->reopen();
+			}
+		}
+
+		$this->finish( 'accept', 'requestlocalpermissions-comment-accepted', $reason );
+
+		return true;
+	}
+
+	private function decline( string $reason ): Status|true {
+		if ( !$this->requestManager->resolve( MirahezeRequestsStatus::Declined->value, $this->context->getUser() ) ) {
+			return Status::newFatal( 'mirahezerequests-status-conflict' );
+		}
+
+		$this->finish( 'decline', 'requestlocalpermissions-comment-declined', $reason );
+
+		return true;
+	}
+
+	/**
+	 * Records the outcome as a comment, as a log entry and as a notification.
+	 */
+	private function finish( string $subtype, string $commentMessage, string $reason ): void {
+		$user = $this->context->getUser();
+		$comment = $this->context->msg( $commentMessage, $reason )->inContentLanguage()->text();
+
+		$this->requestManager->addComment( $comment, $user );
+		$this->log( $subtype, $reason );
+		$this->requestManager->sendNotification( $comment, 'requestlocalpermissions-request-status-update', $user );
+		$this->redirectToRequest();
+	}
+
+	private function log( string $subtype, string $comment ): void {
+		$logEntry = new ManualLogEntry( 'requestlocalpermissions', $subtype );
+		$logEntry->setPerformer( $this->context->getUser() );
+		$logEntry->setTarget( $this->getRequestTitle() );
+		$logEntry->setComment( $comment );
+		$logEntry->setParameters( [
+			'4::requestTarget' => $this->requestManager->getUsername(),
+			'5::wiki' => $this->requestManager->getWiki(),
+			'6::permissions' => implode( ', ', $this->requestManager->getPermissions() ),
+		] );
+		$logEntry->publish( $logEntry->insert() );
+	}
+
+	private function redirectToRequest(): void {
+		// so reloading doesn't resubmit
+		$this->context->getOutput()->redirect( $this->getRequestTitle()->getFullURL() );
+	}
+
+	private function getRequestTitle(): Title {
+		return SpecialPage::getTitleFor( 'RequestLocalPermissionsQueue', (string)$this->requestManager->getId() );
+	}
+}

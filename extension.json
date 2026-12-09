@@ -1,0 +1,218 @@
+{
+	"name": "MirahezeRequests",
+	"author": [
+		"Pskyechology",
+		"Reception123",
+		"Waki285"
+	],
+	"url": "https://github.com/miraheze/MirahezeRequests",
+	"descriptionmsg": "mirahezerequests-desc",
+	"namemsg": "mirahezerequests-extensionname",
+	"license-name": "GPL-3.0-or-later",
+	"type": "specialpage",
+	"requires": {
+		"MediaWiki": ">= 1.46.0",
+		"platform": {
+			"php": ">= 8.4"
+		}
+	},
+	"MessagesDirs": {
+		"MirahezeRequests": [
+			"i18n"
+		]
+	},
+	"ExtensionMessagesFiles": {
+		"MirahezeRequestsAliases": "MirahezeRequestsAliases.php"
+	},
+	"AutoloadNamespaces": {
+		"Miraheze\\MirahezeRequests\\": "includes/",
+		"Miraheze\\MirahezeRequests\\Maintenance\\": "maintenance/"
+	},
+	"TestAutoloadNamespaces": {
+		"Miraheze\\MirahezeRequests\\Tests\\": "tests/phpunit/"
+	},
+	"GroupPermissions": {
+		"*": {
+			"request-account": true
+		},
+		"user": {
+			"request-localpermissions": true
+		}
+	},
+	"AvailableRights": [
+		"handle-requestaccount",
+		"comment-requestlocalpermissions",
+		"handle-requestlocalpermissions",
+		"request-account",
+		"request-localpermissions"
+	],
+	"LogActionsHandlers": {
+		"requestaccount/*": "MediaWiki\\Logging\\LogFormatter",
+		"requestlocalpermissions/*": "MediaWiki\\Logging\\LogFormatter"
+	},
+	"LogHeaders": {
+		"requestaccount": "requestaccount-log-header",
+		"requestlocalpermissions": "requestlocalpermissions-log-header"
+	},
+	"LogNames": {
+		"requestaccount": "requestaccount-log-name",
+		"requestlocalpermissions": "requestlocalpermissions-log-name"
+	},
+	"LogTypes": [
+		"requestaccount",
+		"requestlocalpermissions"
+	],
+	"LogRestrictions": {
+		"requestaccount": "handle-requestaccount"
+	},
+	"RateLimits": {
+		"requestaccount": {
+			"ip-all": [
+				3,
+				3600
+			],
+			"subnet-all": [
+				10,
+				86400
+			]
+		}
+	},
+	"SpecialPages": {
+		"RequestAccount": {
+			"class": "Miraheze\\MirahezeRequests\\Specials\\SpecialRequestAccount",
+			"services": [
+				"MirahezeRequestsDatabaseService",
+				"MirahezeRequestsAccountRequestRouter",
+				"ExtensionRegistry",
+				"MirahezeRequestsAccountRequestMailer",
+				"RequestAccountManager",
+				"MirahezeRequestsUsernameValidator"
+			]
+		},
+		"RequestAccountQueue": {
+			"class": "Miraheze\\MirahezeRequests\\Specials\\Queue\\SpecialRequestAccountQueue",
+			"services": [
+				"MirahezeRequestsDatabaseService",
+				"UserFactory",
+				"MirahezeRequestsAccountRequestRouter",
+				"AuthManager",
+				"ExtensionRegistry",
+				"FormatterFactory",
+				"MirahezeRequestsAccountCreator",
+				"MirahezeRequestsAccountRequestMailer",
+				"RequestAccountManager"
+			]
+		},
+		"RequestLocalPermissions": {
+			"class": "Miraheze\\MirahezeRequests\\Specials\\SpecialRequestLocalPermissions",
+			"services": [
+				"MirahezeRequestsDatabaseService",
+				"ActorStoreFactory",
+				"RequestLocalPermissionsManager"
+			]
+		},
+		"RequestLocalPermissionsQueue": {
+			"class": "Miraheze\\MirahezeRequests\\Specials\\Queue\\SpecialRequestLocalPermissionsQueue",
+			"services": [
+				"MirahezeRequestsDatabaseService",
+				"UserFactory",
+				"ActorStoreFactory",
+				"UserGroupManagerFactory",
+				"UserGroupAssignmentService",
+				"RequestLocalPermissionsManager"
+			]
+		}
+	},
+	"config": {
+		"MirahezeRequestsAccountConfirmationExpiry": {
+			"value": 86400,
+			"description": "Seconds a requester has to confirm their email address. Unconfirmed requests are deleted afterwards."
+		},
+		"MirahezeRequestsAccountRequestsOpen": {
+			"value": true,
+			"description": "Whether Special:RequestAccount accepts new requests. Requests submitted before can still be confirmed and handled."
+		},
+		"MirahezeRequestsIPVisibilityGroups": {
+			"value": [],
+			"description": "Array of user group names allowed to see requesters' IP addresses on requests that capture one (e.g. account requests). If empty (the default), nobody can see IPs, regardless of the handle-* right - this must be explicitly configured. If non-empty, only handlers who are also in one of these groups can see IPs."
+		},
+		"MirahezeRequestsIPRetentionDays": {
+			"value": 90,
+			"description": "Days to keep a request's IP address, counted from when the request was handled, or from submission while it is still open. Purging runs when requests are submitted, when handlers view the queue, and through the PurgeExpiredAccountRequests maintenance script. Set to 0 to keep IP addresses."
+		},
+		"MirahezeRequestsLocalPermissions": {
+			"value": [
+				"bureaucrat",
+				"sysop",
+				"interface-admin",
+				"suppress",
+				"checkuser"
+			],
+			"description": "Array of local user group names that can be requested on Special:RequestLocalPermissions."
+		},
+		"MirahezeRequestsLocalPermissionsUsersNotifiedOnAllRequests": {
+			"value": [],
+			"description": "Array of usernames notified through Echo of every new request on Special:RequestLocalPermissions. Only users with the handle-requestlocalpermissions right are notified."
+		}
+	},
+	"DefaultUserOptions": {
+		"echo-subscriptions-email-requestlocalpermissions-new-request": true,
+		"echo-subscriptions-email-requestlocalpermissions-request-comment": true,
+		"echo-subscriptions-email-requestlocalpermissions-request-status-update": true,
+		"echo-subscriptions-web-requestlocalpermissions-new-request": false,
+		"echo-subscriptions-web-requestlocalpermissions-request-comment": true,
+		"echo-subscriptions-web-requestlocalpermissions-request-status-update": true
+	},
+	"ConfigRegistry": {
+		"MirahezeRequests": "MediaWiki\\Config\\GlobalVarConfig::newInstance"
+	},
+	"Hooks": {
+		"BeforeCreateEchoEvent": {
+			"handler": "Main"
+		},
+		"ConfirmEditCanUserSkipCaptcha": {
+			"handler": "ConfirmEdit"
+		},
+		"ConfirmEditTriggersCaptcha": {
+			"handler": "ConfirmEdit"
+		},
+		"ExemptFromAccountCreationThrottle": {
+			"handler": "Main"
+		},
+		"GetAllBlockActions": {
+			"handler": "Main"
+		},
+		"LoadExtensionSchemaUpdates": {
+			"handler": "Installer"
+		},
+		"UserGetReservedNames": {
+			"handler": "Main"
+		}
+	},
+	"HookHandlers": {
+		"ConfirmEdit": {
+			"class": "Miraheze\\MirahezeRequests\\Hooks\\Handlers\\ConfirmEdit",
+			"services": [
+				"MainConfig",
+				"MirahezeRequestsAccountCreator"
+			]
+		},
+		"Installer": {
+			"class": "Miraheze\\MirahezeRequests\\Hooks\\Handlers\\Installer"
+		},
+		"Main": {
+			"class": "Miraheze\\MirahezeRequests\\Hooks\\Handlers\\Main",
+			"services": [
+				"MirahezeRequestsDatabaseService",
+				"MirahezeRequestsAccountCreator"
+			]
+		}
+	},
+	"ServiceWiringFiles": [
+		"includes/ServiceWiring.php"
+	],
+	"DatabaseVirtualDomains": [
+		"virtual-mirahezerequests"
+	],
+	"manifest_version": 2
+}
