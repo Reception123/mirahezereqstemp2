@@ -4,7 +4,6 @@ declare( strict_types = 1 );
 
 namespace Miraheze\MirahezeRequests\Specials\Viewer;
 
-use MediaWiki\CommentStore\CommentStore;
 use MediaWiki\Context\IContextSource;
 use MediaWiki\Html\Html;
 use MediaWiki\HTMLForm\HTMLForm;
@@ -22,8 +21,7 @@ use Miraheze\MirahezeRequests\FieldValidator;
 use Miraheze\MirahezeRequests\MirahezeRequestsStatus;
 use Miraheze\MirahezeRequests\OOUIHTMLFormTabs;
 use Miraheze\MirahezeRequests\Requests\RequestLocalPermissionsManager;
-use OOUI\HtmlSnippet;
-use OOUI\MessageWidget;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 class RequestLocalPermissionsViewer extends RequestViewer {
 
@@ -91,17 +89,6 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 				),
 			],
 		];
-
-		$expiry = $this->requestManager->getExpiry();
-		if ( $expiry !== null ) {
-			$formDescriptor['duration'] = [
-				'label-message' => 'requestlocalpermissions-duration',
-				'type' => 'text',
-				'readonly' => true,
-				'section' => 'details',
-				'default' => $expiry,
-			];
-		}
 
 		$link = $this->requestManager->getLink();
 		if ( $link !== null ) {
@@ -209,22 +196,32 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 			return $formDescriptor;
 		}
 
-		return $formDescriptor + [
+		$handling = [
 			'handle-info' => [
 				'type' => 'info',
 				'default' => $this->getGroupsInfo(),
 				'raw' => true,
 				'section' => 'handling',
 			],
-			'submit-accept-reason' => [
-				'type' => 'text',
-				'label-message' => 'requestlocalpermissions-label-accept-reason',
+			'handle-summary' => [
+				'type' => 'info',
+				'default' => $this->getSummary(),
+				'raw' => true,
 				'section' => 'handling',
-				'default' => $this->getDefaultAcceptReason(),
-				'maxlength' => CommentStore::COMMENT_CHARACTER_LIMIT,
-				'validation-callback' => fn ( ?string $reason, array $alldata ) =>
-					$this->isValidReason( $reason, $alldata, 'submit-accept', CommentStore::COMMENT_CHARACTER_LIMIT ),
 			],
+		];
+
+		if ( $this->requestManager->getAction() === 'grant' ) {
+			$handling['submit-accept-duration'] = [
+				'type' => 'text',
+				'label-message' => 'requestlocalpermissions-label-accept-duration',
+				'help-message' => 'requestlocalpermissions-label-accept-duration-help',
+				'section' => 'handling',
+				'maxlength' => 255,
+			];
+		}
+
+		return $formDescriptor + $handling + [
 			'submit-accept' => [
 				'type' => 'submit',
 				'buttonlabel-message' => 'requestlocalpermissions-label-accept',
@@ -235,8 +232,7 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 				'label-message' => 'mirahezerequests-label-decline-reason',
 				'section' => 'handling',
 				'maxlength' => FieldValidator::MAX_TEXT_LENGTH,
-				'validation-callback' => fn ( ?string $reason, array $alldata ) =>
-					$this->isValidReason( $reason, $alldata, 'submit-decline', FieldValidator::MAX_TEXT_LENGTH ),
+				'validation-callback' => $this->isValidDeclineReason( ... ),
 			],
 			'submit-decline' => [
 				'type' => 'submit',
@@ -248,11 +244,31 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 	}
 
 	/**
+	 * Exactly which groups approving will add to or remove from the user.
+	 */
+	private function getSummary(): string {
+		$language = $this->context->getLanguage();
+		$groups = array_map(
+			static fn ( string $group ): string => $language->getGroupName( $group ) . " ($group)",
+			$this->requestManager->getPermissions()
+		);
+
+		return $this->context->msg(
+			'requestlocalpermissions-info-' . $this->requestManager->getAction(),
+			$language->commaList( $groups ),
+			$this->requestManager->getUsername(),
+			$this->requestManager->getWiki()
+		)->escaped();
+	}
+
+	/**
 	 * The groups the requester has on the wiki, and the user's if the request is for someone else.
 	 */
 	private function getGroupsInfo(): string {
 		$username = $this->requestManager->getUsername();
 		$requesterName = $this->requestManager->getRequester()->getName();
+
+		$this->context->getOutput()->addModuleStyles( 'mediawiki.codex.messagebox.styles' );
 
 		$info = $this->getGroupsNotice( $requesterName );
 		if ( $username !== $requesterName ) {
@@ -271,17 +287,14 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 			$this->userGroupManagerFactory->getUserGroupManager( $wiki )->getUserGroups( $remoteUser ) :
 			[];
 
-		return (string)new MessageWidget( [
-			'label' => new HtmlSnippet( $this->context->msg(
-				'requestlocalpermissions-info-groups',
-				$username,
-				$wiki,
-				$groups ?
-					$language->commaList( array_map( $language->getGroupName( ... ), $groups ) ) :
-					$this->context->msg( 'requestlocalpermissions-usergroups-none' )->text()
-			)->escaped() ),
-			'type' => 'notice',
-		] );
+		return Html::noticeBox( $this->context->msg(
+			'requestlocalpermissions-info-groups',
+			$username,
+			$wiki,
+			$groups ?
+				$language->commaList( array_map( $language->getGroupName( ... ), $groups ) ) :
+				$this->context->msg( 'requestlocalpermissions-usergroups-none' )->text()
+		)->escaped() );
 	}
 
 	private function isHandler(): bool {
@@ -296,7 +309,8 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 	}
 
 	/**
-	 * The message can be changed on the wiki, so handlers can have the reason filled in their way.
+	 * The reason recorded in the rights logs, linking to the request.
+	 * The message can be changed on the wiki.
 	 */
 	private function getDefaultAcceptReason(): string {
 		$link = $this->requestManager->getLink();
@@ -316,12 +330,12 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 		return FieldValidator::validateLength( $comment, FieldValidator::MAX_TEXT_LENGTH, $this->context );
 	}
 
-	private function isValidReason( ?string $reason, array $alldata, string $submit, int $maxLength ): Message|true {
-		if ( isset( $alldata[$submit] ) && trim( $reason ?? '' ) === '' ) {
+	private function isValidDeclineReason( ?string $reason, array $alldata ): Message|true {
+		if ( isset( $alldata['submit-decline'] ) && trim( $reason ?? '' ) === '' ) {
 			return $this->context->msg( 'htmlform-required' );
 		}
 
-		return FieldValidator::validateLength( $reason, $maxLength, $this->context );
+		return FieldValidator::validateLength( $reason, FieldValidator::MAX_TEXT_LENGTH, $this->context );
 	}
 
 	/** @inheritDoc */
@@ -368,7 +382,7 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 		}
 
 		if ( isset( $formData['submit-accept'] ) ) {
-			return $this->accept( trim( $formData['submit-accept-reason'] ) );
+			return $this->accept( trim( $formData['submit-accept-duration'] ?? '' ) );
 		}
 
 		if ( isset( $formData['submit-decline'] ) ) {
@@ -382,7 +396,7 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 	 * Changes the groups from the central wiki, as Special:UserRights does,
 	 * so the change is logged there as well as on the target wiki.
 	 */
-	private function accept( string $reason ): Status|true {
+	private function accept( string $duration ): Status|true {
 		$authority = $this->context->getAuthority();
 		$wiki = $this->requestManager->getWiki();
 		$username = $this->requestManager->getUsername();
@@ -404,10 +418,9 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 			);
 		}
 
-		$expiry = $this->requestManager->getExpiry();
-		$timestamp = $expiry === null ? null : UserGroupAssignmentServiceBase::expiryToTimestamp( $expiry );
-		if ( $timestamp === false ) {
-			return Status::newFatal( 'requestlocalpermissions-error-expiry', (string)$expiry );
+		$timestamp = $duration === '' ? null : UserGroupAssignmentServiceBase::expiryToTimestamp( $duration );
+		if ( $timestamp === false || ( $timestamp !== null && $timestamp <= ConvertibleTimestamp::now() ) ) {
+			return Status::newFatal( 'requestlocalpermissions-error-duration', $duration );
 		}
 
 		// claim first so no other handler acts meanwhile
@@ -424,7 +437,7 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 				$grant ? $groups : [],
 				$grant ? [] : $groups,
 				$grant ? array_fill_keys( $groups, $timestamp ) : [],
-				$reason
+				$this->getDefaultAcceptReason()
 			);
 			$completed = true;
 		} finally {
@@ -434,7 +447,7 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 			}
 		}
 
-		$this->finish( 'accept', 'requestlocalpermissions-comment-accepted', $reason );
+		$this->finish( 'accept', 'requestlocalpermissions-comment-accepted', '' );
 
 		return true;
 	}

@@ -29,7 +29,6 @@ class RequestLocalPermissionsManagerTest extends MediaWikiIntegrationTestCase {
 			'request_username' => 'MirahezeRequestsTestUser',
 			'request_action' => 'grant',
 			'request_permissions' => 'sysop,bureaucrat',
-			'request_expiry' => null,
 			'request_link' => null,
 			'request_reason' => 'Test',
 		], $overrides );
@@ -44,10 +43,10 @@ class RequestLocalPermissionsManagerTest extends MediaWikiIntegrationTestCase {
 	public function testCreateLoadsThePendingRequest(): void {
 		$requester = $this->getMutableTestUser()->getUser();
 		$manager = $this->getManager();
-		$id = $manager->create( $this->newRow( [
-			'request_expiry' => '1 month',
-			'request_link' => 'https://example.org/discussion',
-		] ), $requester );
+		$id = $manager->create(
+			$this->newRow( [ 'request_link' => 'https://example.org/discussion' ] ),
+			$requester
+		);
 
 		$this->assertSame( $id, $manager->getId() );
 		$this->assertTrue( $manager->exists() );
@@ -56,7 +55,6 @@ class RequestLocalPermissionsManagerTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( WikiMap::getCurrentWikiId(), $manager->getWiki() );
 		$this->assertSame( 'MirahezeRequestsTestUser', $manager->getUsername() );
 		$this->assertSame( 'grant', $manager->getAction() );
-		$this->assertSame( '1 month', $manager->getExpiry() );
 		$this->assertSame( 'https://example.org/discussion', $manager->getLink() );
 		$this->assertSame( 'Test', $manager->getReason() );
 		$this->assertNull( $manager->getCompletedUser() );
@@ -69,10 +67,9 @@ class RequestLocalPermissionsManagerTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( [ 'sysop', 'bureaucrat', 'checkuser' ], $manager->getPermissions() );
 	}
 
-	public function testPermanentRequestsHaveNoExpiryOrLink(): void {
+	public function testLinkIsOptional(): void {
 		$manager = $this->createRequest();
 
-		$this->assertNull( $manager->getExpiry() );
 		$this->assertNull( $manager->getLink() );
 	}
 

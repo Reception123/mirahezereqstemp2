@@ -50,8 +50,6 @@ class SpecialRequestLocalPermissionsTest extends SpecialPageTestBase {
 			'username' => '',
 			'action' => 'grant',
 			'permissions' => [ 'sysop' ],
-			'temporary' => false,
-			'duration' => '1 month',
 			'link' => '',
 			'reason' => 'Please',
 		], $overrides );
@@ -152,7 +150,6 @@ class SpecialRequestLocalPermissionsTest extends SpecialPageTestBase {
 
 		[ , $status ] = $this->submitAs( $requester, $this->newData( [
 			'permissions' => [ 'sysop', 'bureaucrat' ],
-			'temporary' => true,
 			'link' => 'https://example.org/discussion',
 		] ) );
 
@@ -170,22 +167,29 @@ class SpecialRequestLocalPermissionsTest extends SpecialPageTestBase {
 		$this->assertSame( WikiMap::getCurrentWikiId(), $manager->getWiki() );
 		$this->assertSame( 'grant', $manager->getAction() );
 		$this->assertSame( [ 'sysop', 'bureaucrat' ], $manager->getPermissions() );
-		$this->assertSame( '1 month', $manager->getExpiry() );
 		$this->assertSame( 'https://example.org/discussion', $manager->getLink() );
 		$this->assertSame( 'Please', $manager->getReason() );
 		$this->assertSame( MirahezeRequestsStatus::Pending->value, $manager->getStatus() );
 	}
 
-	public function testPermanentRequestStoresNoExpiryOrLink(): void {
+	public function testFormHasNoTemporaryOption(): void {
+		[ $html ] = $this->executeSpecialPage(
+			'', new FauxRequest(), 'qqx', $this->getTestUser()->getAuthority()
+		);
+
+		$this->assertStringNotContainsString( 'wptemporary', $html );
+		$this->assertStringNotContainsString( 'wpduration', $html );
+	}
+
+	public function testRequestWithoutALinkStoresNone(): void {
 		[ , $status ] = $this->submitAs( $this->getMutableTestUser()->getUser(), $this->newData() );
 		$this->assertStatusGood( $status );
 
 		$row = $this->getDb()->newSelectQueryBuilder()
-			->select( [ 'request_expiry', 'request_link' ] )
+			->select( 'request_link' )
 			->from( 'localpermissions_requests' )
 			->caller( __METHOD__ )
 			->fetchRow();
-		$this->assertNull( $row->request_expiry );
 		$this->assertNull( $row->request_link );
 	}
 

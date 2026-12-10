@@ -142,11 +142,9 @@
 		},
 		"MirahezeRequestsLocalPermissions": {
 			"value": [
-				"bureaucrat",
 				"sysop",
-				"interface-admin",
-				"suppress",
-				"checkuser"
+				"bureaucrat",
+				"confirmed"
 			],
 			"description": "Array of local user group names that can be requested on Special:RequestLocalPermissions."
 		},

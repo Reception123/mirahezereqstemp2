@@ -263,13 +263,6 @@ class RequestLocalPermissionsManager extends RequestManager {
 		return explode( ',', $this->row->request_permissions );
 	}
 
-	/**
-	 * @return ?string Null if the permissions are not temporary
-	 */
-	public function getExpiry(): ?string {
-		return $this->row->request_expiry;
-	}
-
 	public function getLink(): ?string {
 		return $this->row->request_link;
 	}

@@ -107,17 +107,6 @@ class SpecialRequestLocalPermissions extends SpecialRequest {
 				'options' => $permissions,
 				'required' => true,
 			],
-			'temporary' => [
-				'type' => 'check',
-				'label-message' => 'requestlocalpermissions-temporary',
-				'hide-if' => [ '!==', 'action', 'grant' ],
-			],
-			'duration' => [
-				'type' => 'select',
-				'label-message' => 'requestlocalpermissions-duration',
-				'options-message' => 'userrights-expiry-options',
-				'hide-if' => [ 'OR', [ '!==', 'action', 'grant' ], [ '!==', 'temporary', '1' ] ],
-			],
 			'link' => [
 				'type' => 'url',
 				'label-message' => 'requestlocalpermissions-link',
@@ -169,7 +158,6 @@ class SpecialRequestLocalPermissions extends SpecialRequest {
 			'request_username' => $data['username'],
 			'request_action' => $data['action'],
 			'request_permissions' => implode( ',', $data['permissions'] ),
-			'request_expiry' => $data['temporary'] ? $data['duration'] : null,
 			'request_link' => $data['link'] ?: null,
 			'request_reason' => $data['reason'],
 		];

@@ -47,7 +47,6 @@ CREATE TABLE /*_*/localpermissions_requests (
   request_username VARCHAR(255) NOT NULL,
   request_action VARCHAR(255) NOT NULL,
   request_permissions BLOB NOT NULL,
-  request_expiry VARCHAR(255) DEFAULT NULL,
   request_link VARCHAR(1024) DEFAULT NULL,
   request_reason BLOB NOT NULL,
   request_status VARCHAR(255) NOT NULL,

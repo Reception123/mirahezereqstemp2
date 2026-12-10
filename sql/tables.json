@@ -299,15 +299,6 @@
 				}
 			},
 			{
-				"name": "request_expiry",
-				"comment": "How long the permission is wanted for; null if permanent",
-				"type": "string",
-				"options": {
-					"notnull": false,
-					"length": 255
-				}
-			},
-			{
 				"name": "request_link",
 				"comment": "Optional link to a local discussion",
 				"type": "string",
