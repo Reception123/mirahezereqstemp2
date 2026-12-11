@@ -49,6 +49,11 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 		], $overrides ), $requester );
 	}
 
+	/** @param string[] $groups */
+	private function acceptPost( array $groups, array $extra = [] ): array {
+		return [ 'wpsubmit-accept' => 1, 'wpsubmit-accept-groups' => $groups ] + $extra;
+	}
+
 	private function getRequestStatus( int $id ): string {
 		$manager = $this->getManager();
 		$manager->getById( $id );
@@ -186,23 +191,23 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 			$this->getMutableTestUser()->getUser(),
 			[ 'request_permissions' => 'sysop', 'request_link' => $link ]
 		);
-		$requestUrl = SpecialPage::getTitleFor( 'RequestLocalPermissionsQueue', (string)$id )->getFullURL();
+		$requestLink = '[[m:Special:RequestLocalPermissionsQueue/' . $id . '|Requested]]';
 		$this->mockAssignmentService(
 			[ 'add' => [ 'sysop' ], 'remove' => [] ],
-			function ( $service ) use ( $requestUrl, $expected ): void {
+			function ( $service ) use ( $requestLink, $expected ): void {
 				$service->expects( $this->once() )->method( 'saveChangesToUserGroups' )->with(
 					$this->anything(),
 					$this->anything(),
 					[ 'sysop' ],
 					[],
 					$this->anything(),
-					$this->callback( static fn ( string $reason ) => str_contains( $reason, $requestUrl ) &&
+					$this->callback( static fn ( string $reason ) => str_contains( $reason, $requestLink ) &&
 						( $expected === '' || str_contains( $reason, $expected ) ) )
 				)->willReturn( [ [ 'sysop' ], [] ] );
 			}
 		);
 
-		$this->executeAsHandler( (string)$id, [ 'wpsubmit-accept' => 1 ] );
+		$this->executeAsHandler( (string)$id, $this->acceptPost( [ 'sysop' ] ) );
 
 		$this->assertSame( MirahezeRequestsStatus::Complete->value, $this->getRequestStatus( $id ) );
 	}
@@ -210,7 +215,10 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 	public static function provideLinks(): array {
 		return [
 			'without a discussion link' => [ null, '' ],
-			'with a discussion link' => [ 'https://example.org/discussion', 'https://example.org/discussion' ],
+			'with a discussion link' => [
+				'https://example.org/discussion',
+				'[https://example.org/discussion local discussion]',
+			],
 		];
 	}
 
@@ -272,7 +280,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 		$id = $this->newRequest( $requester );
 
 		foreach ( [
-			[ 'wpsubmit-accept' => 1 ],
+			$this->acceptPost( [ 'sysop' ] ),
 			[ 'wpsubmit-decline' => 1, 'wpsubmit-decline-reason' => 'Spam' ],
 		] as $post ) {
 			$this->executeSpecialPage( (string)$id, new FauxRequest( $post, true ), 'qqx', $requester );
@@ -332,7 +340,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 						$expiries['sysop'] !== null &&
 						$expiries['sysop'] === $expiries['bureaucrat']
 					),
-					$this->stringContains( 'RequestLocalPermissionsQueue/' . $id )
+					$this->stringContains( '[[m:Special:RequestLocalPermissionsQueue/' . $id . '|Requested]]' )
 				)->willReturn( [ [ 'sysop', 'bureaucrat' ], [] ] );
 			}
 		);
@@ -341,6 +349,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 			(string)$id,
 			[
 				'wpsubmit-accept' => 1,
+				'wpsubmit-accept-groups' => [ 'sysop', 'bureaucrat' ],
 				'wpsubmit-accept-duration' => '1 month',
 			]
 		);
@@ -357,7 +366,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 		$this->assertCount( 1, $this->getCommentTexts( $id ) );
 	}
 
-	public function testHandlersSeeExactlyWhatApprovingChanges(): void {
+	public function testHandlersSelectFromTheRequestedGroupsAndTheButtonMatchesTheAction(): void {
 		$grant = $this->newRequest( $this->getMutableTestUser()->getUser() );
 		$remove = $this->newRequest(
 			$this->getMutableTestUser()->getUser(),
@@ -365,14 +374,67 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 		);
 
 		[ $html ] = $this->executeAsHandler( (string)$grant, [] );
-		$this->assertStringContainsString( '(requestlocalpermissions-info-grant: ', $html );
-		$this->assertStringContainsString( '(sysop)', $html );
-		$this->assertStringContainsString( '(bureaucrat)', $html );
+		$this->assertStringContainsString( '(requestlocalpermissions-label-accept-groups-grant: ', $html );
+		$this->assertStringContainsString( 'value="sysop" checked', $html );
+		$this->assertStringContainsString( 'value="bureaucrat" checked', $html );
+		$this->assertStringContainsString( '(requestlocalpermissions-label-accept-grant)', $html );
+		$this->assertStringNotContainsString( '(requestlocalpermissions-label-accept-remove)', $html );
 		$this->assertStringContainsString( 'wpsubmit-accept-duration', $html );
 
 		[ $html ] = $this->executeAsHandler( (string)$remove, [] );
-		$this->assertStringContainsString( '(requestlocalpermissions-info-remove: ', $html );
+		$this->assertStringContainsString( '(requestlocalpermissions-label-accept-groups-remove: ', $html );
+		$this->assertStringContainsString( '(requestlocalpermissions-label-accept-remove)', $html );
+		$this->assertStringNotContainsString( '(requestlocalpermissions-label-accept-grant)', $html );
+		$this->assertStringNotContainsString( 'value="bureaucrat"', $html, 'Only requested groups are offered' );
 		$this->assertStringNotContainsString( 'wpsubmit-accept-duration', $html, 'Removals cannot be temporary' );
+	}
+
+	public function testHandlerCanApproveOnlySomeOfTheRequestedGroups(): void {
+		$id = $this->newRequest( $this->getMutableTestUser()->getUser() );
+		$this->mockAssignmentService(
+			[ 'add' => [ 'sysop', 'bureaucrat' ], 'remove' => [] ],
+			function ( $service ): void {
+				$service->expects( $this->once() )->method( 'saveChangesToUserGroups' )->with(
+					$this->anything(), $this->anything(), [ 'bureaucrat' ], [], $this->anything(), $this->anything()
+				)->willReturn( [ [ 'bureaucrat' ], [] ] );
+			}
+		);
+
+		$this->executeAsHandler( (string)$id, $this->acceptPost( [ 'bureaucrat' ] ) );
+
+		$this->assertSame( MirahezeRequestsStatus::Complete->value, $this->getRequestStatus( $id ) );
+		$comments = $this->getCommentTexts( $id );
+		$this->assertStringContainsString( 'bureaucrat', $comments[0] );
+		$this->assertStringNotContainsString( 'sysop', $comments[0], 'Only the assigned groups are recorded' );
+	}
+
+	public function testAtLeastOneGroupMustBeSelected(): void {
+		$id = $this->newRequest( $this->getMutableTestUser()->getUser() );
+		$this->mockAssignmentService(
+			[ 'add' => [ 'sysop', 'bureaucrat' ], 'remove' => [] ],
+			function ( $service ): void {
+				$service->expects( $this->never() )->method( 'saveChangesToUserGroups' );
+			}
+		);
+
+		[ $html ] = $this->executeAsHandler( (string)$id, $this->acceptPost( [] ) );
+
+		$this->assertStringContainsString( '(htmlform-required)', $html );
+		$this->assertSame( MirahezeRequestsStatus::Pending->value, $this->getRequestStatus( $id ) );
+	}
+
+	public function testGroupsOutsideTheRequestCannotBeAssigned(): void {
+		$id = $this->newRequest( $this->getMutableTestUser()->getUser(), [ 'request_permissions' => 'sysop' ] );
+		$this->mockAssignmentService(
+			[ 'add' => [ 'sysop', 'bureaucrat' ], 'remove' => [] ],
+			function ( $service ): void {
+				$service->expects( $this->never() )->method( 'saveChangesToUserGroups' );
+			}
+		);
+
+		$this->executeAsHandler( (string)$id, $this->acceptPost( [ 'sysop', 'bureaucrat' ] ) );
+
+		$this->assertSame( MirahezeRequestsStatus::Pending->value, $this->getRequestStatus( $id ) );
 	}
 
 	/** @dataProvider provideInvalidDurations */
@@ -387,6 +449,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 
 		[ $html ] = $this->executeAsHandler( (string)$id, [
 			'wpsubmit-accept' => 1,
+			'wpsubmit-accept-groups' => [ 'sysop', 'bureaucrat' ],
 			'wpsubmit-accept-duration' => $duration,
 		] );
 
@@ -414,6 +477,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 
 		$this->executeAsHandler( (string)$id, [
 			'wpsubmit-accept' => 1,
+			'wpsubmit-accept-groups' => [ 'sysop' ],
 			'wpsubmit-accept-duration' => 'infinite',
 		] );
 
@@ -431,7 +495,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 			}
 		);
 
-		$this->executeAsHandler( (string)$id, [ 'wpsubmit-accept' => 1 ] );
+		$this->executeAsHandler( (string)$id, $this->acceptPost( [ 'sysop' ] ) );
 
 		$this->assertSame( MirahezeRequestsStatus::Complete->value, $this->getRequestStatus( $id ) );
 	}
@@ -447,7 +511,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 			}
 		);
 
-		$this->executeAsHandler( (string)$id, [ 'wpsubmit-accept' => 1 ] );
+		$this->executeAsHandler( (string)$id, $this->acceptPost( [ 'sysop', 'bureaucrat' ] ) );
 
 		$this->assertSame( MirahezeRequestsStatus::Complete->value, $this->getRequestStatus( $id ) );
 	}
@@ -463,7 +527,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 
 		[ $html ] = $this->executeAsHandler(
 			(string)$id,
-			[ 'wpsubmit-accept' => 1 ]
+			$this->acceptPost( [ 'sysop', 'bureaucrat' ] )
 		);
 
 		$this->assertStringContainsString( '(requestlocalpermissions-error-cannotchange: bureaucrat, 1)', $html );
@@ -481,7 +545,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 		);
 
 		try {
-			$this->executeAsHandler( (string)$id, [ 'wpsubmit-accept' => 1 ] );
+			$this->executeAsHandler( (string)$id, $this->acceptPost( [ 'sysop', 'bureaucrat' ] ) );
 			$this->fail( 'The failure must not be swallowed' );
 		} catch ( RuntimeException ) {
 		}
@@ -503,7 +567,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 			}
 		);
 
-		$this->executeAsHandler( (string)$id, [ 'wpsubmit-accept' => 1 ] );
+		$this->executeAsHandler( (string)$id, $this->acceptPost( [ 'sysop', 'bureaucrat' ] ) );
 
 		$this->assertSame( MirahezeRequestsStatus::Declined->value, $this->getRequestStatus( $id ) );
 	}
