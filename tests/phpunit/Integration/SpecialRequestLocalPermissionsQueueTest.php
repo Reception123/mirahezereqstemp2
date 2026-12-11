@@ -324,47 +324,49 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 	}
 
 	public function testAcceptGrantsTheRightsFromTheCentralWiki(): void {
-		$target = $this->getTestUser()->getUser();
-		$handler = $this->getTestSysop()->getUser();
-		$id = $this->newRequest( $this->getMutableTestUser()->getUser() );
-		$this->mockAssignmentService(
-			[ 'add' => [ 'sysop', 'bureaucrat' ], 'remove' => [] ],
-			static function ( $service ) use ( $target, $handler, $id ): void {
-				$service->expects( $this->once() )->method( 'saveChangesToUserGroups' )->with(
-					$this->callback( fn ( $performer ) => $performer->getUser()->equals( $handler ) ),
-					$this->callback( static fn ( $user ) => $user->equals( $target ) ),
-					[ 'sysop', 'bureaucrat' ],
-					[],
-					$this->callback( static fn ( array $expiries ) =>
-						array_keys( $expiries ) === [ 'sysop', 'bureaucrat' ] &&
-						$expiries['sysop'] !== null &&
-						$expiries['sysop'] === $expiries['bureaucrat']
-					),
-					$this->stringContains( '[[m:Special:RequestLocalPermissionsQueue/' . $id . '|Requested]]' )
-				)->willReturn( [ [ 'sysop', 'bureaucrat' ], [] ] );
-			}
-		);
+	$target = $this->getTestUser()->getUser();
+	$handler = $this->getTestSysop()->getUser();
+	$id = $this->newRequest( $this->getMutableTestUser()->getUser() );
+	$test = $this;
 
-		[ , $response ] = $this->executeAsHandler(
-			(string)$id,
-			[
-				'wpsubmit-accept' => 1,
-				'wpsubmit-accept-groups' => [ 'sysop', 'bureaucrat' ],
-				'wpsubmit-accept-duration' => '1 month',
-			]
-		);
+	$this->mockAssignmentService(
+		[ 'add' => [ 'sysop', 'bureaucrat' ], 'remove' => [] ],
+		static function ( $service ) use ( $test, $target, $handler, $id ): void {
+			$service->expects( $test->once() )->method( 'saveChangesToUserGroups' )->with(
+				$test->callback( fn ( $performer ) => $performer->getUser()->equals( $handler ) ),
+				$test->callback( static fn ( $user ) => $user->equals( $target ) ),
+				[ 'sysop', 'bureaucrat' ],
+				[],
+				$test->callback( static fn ( array $expiries ) =>
+					array_keys( $expiries ) === [ 'sysop', 'bureaucrat' ] &&
+					$expiries['sysop'] !== null &&
+					$expiries['sysop'] === $expiries['bureaucrat']
+				),
+				$test->stringContains( '[[m:Special:RequestLocalPermissionsQueue/' . $id . '|Requested]]' )
+			)->willReturn( [ [ 'sysop', 'bureaucrat' ], [] ] );
+		}
+	);
 
-		$manager = $this->getManager();
-		$manager->getById( $id );
-		$this->assertSame( MirahezeRequestsStatus::Complete->value, $manager->getStatus() );
-		$this->assertTrue( $this->getTestSysop()->getUser()->equals( $manager->getCompletedUser() ) );
-		$this->assertSame(
-			SpecialPage::getTitleFor( 'RequestLocalPermissionsQueue', (string)$id )->getFullURL(),
-			$response->getHeader( 'Location' ),
-			'The handler stays on the request instead of being sent to Special:UserRights'
-		);
-		$this->assertCount( 1, $this->getCommentTexts( $id ) );
-	}
+	[ , $response ] = $this->executeAsHandler(
+		(string)$id,
+		[
+			'wpsubmit-accept' => 1,
+			'wpsubmit-accept-groups' => [ 'sysop', 'bureaucrat' ],
+			'wpsubmit-accept-duration' => '1 month',
+		]
+	);
+
+	$manager = $this->getManager();
+	$manager->getById( $id );
+	$this->assertSame( MirahezeRequestsStatus::Complete->value, $manager->getStatus() );
+	$this->assertTrue( $this->getTestSysop()->getUser()->equals( $manager->getCompletedUser() ) );
+	$this->assertSame(
+		SpecialPage::getTitleFor( 'RequestLocalPermissionsQueue', (string)$id )->getFullURL(),
+		$response->getHeader( 'Location' ),
+		'The handler stays on the request instead of being sent to Special:UserRights'
+	);
+	$this->assertCount( 1, $this->getCommentTexts( $id ) );
+}
 
 	public function testHandlersSelectFromTheRequestedGroupsAndTheButtonMatchesTheAction(): void {
 		$grant = $this->newRequest( $this->getMutableTestUser()->getUser() );
