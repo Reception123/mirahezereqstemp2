@@ -210,7 +210,7 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 					$this->requestManager->getUsername(),
 					$this->requestManager->getWiki(),
 				],
-				'options' => $this->getRequestedGroupOptions(),
+				'options-messages' => $this->getRequestedGroupOptions(),
 				'default' => $this->requestManager->getPermissions(),
 				'section' => 'handling',
 				'validation-callback' => $this->isValidGroups( ... ),
@@ -250,12 +250,12 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 	}
 
 	/**
-	 * @return non-empty-array<string,string> Group names by label
+	 * @return non-empty-array<string,string> Group names by the key of their label message
 	 */
 	private function getRequestedGroupOptions(): array {
 		$options = [];
 		foreach ( $this->requestManager->getPermissions() as $group ) {
-			$options[$this->context->getLanguage()->getGroupName( $group )] = $group;
+			$options["group-$group"] = $group;
 		}
 
 		return $options;
