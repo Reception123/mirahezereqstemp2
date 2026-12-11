@@ -538,7 +538,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 		$id = $this->newRequest( $this->getMutableTestUser()->getUser() );
 		$this->mockAssignmentService(
 			[ 'add' => [ 'sysop', 'bureaucrat' ], 'remove' => [] ],
-			function ( $service ): void {
+			static function ( $service ): void {
 				$service->method( 'saveChangesToUserGroups' )
 					->willThrowException( new RuntimeException( 'Remote wiki down' ) );
 			}
