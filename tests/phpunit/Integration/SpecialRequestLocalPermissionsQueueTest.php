@@ -194,7 +194,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 		$requestLink = '[[m:Special:RequestLocalPermissionsQueue/' . $id . '|Requested]]';
 		$this->mockAssignmentService(
 			[ 'add' => [ 'sysop' ], 'remove' => [] ],
-			function ( $service ) use ( $requestLink, $expected ): void {
+			static function ( $service ) use ( $requestLink, $expected ): void {
 				$service->expects( $this->once() )->method( 'saveChangesToUserGroups' )->with(
 					$this->anything(),
 					$this->anything(),
@@ -329,7 +329,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 		$id = $this->newRequest( $this->getMutableTestUser()->getUser() );
 		$this->mockAssignmentService(
 			[ 'add' => [ 'sysop', 'bureaucrat' ], 'remove' => [] ],
-			function ( $service ) use ( $target, $handler, $id ): void {
+			static function ( $service ) use ( $target, $handler, $id ): void {
 				$service->expects( $this->once() )->method( 'saveChangesToUserGroups' )->with(
 					$this->callback( fn ( $performer ) => $performer->getUser()->equals( $handler ) ),
 					$this->callback( static fn ( $user ) => $user->equals( $target ) ),
