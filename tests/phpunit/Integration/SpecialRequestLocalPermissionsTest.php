@@ -200,7 +200,6 @@ class SpecialRequestLocalPermissionsTest extends SpecialPageTestBase {
 		[ , $status ] = $this->submitAs( $this->getMutableTestUser()->getUser(), $this->newData( [
 			'for' => 'other',
 			'username' => $target->getName(),
-			'action' => 'remove',
 		] ) );
 
 		$this->assertStatusGood( $status );
@@ -212,6 +211,52 @@ class SpecialRequestLocalPermissionsTest extends SpecialPageTestBase {
 				->caller( __METHOD__ )
 				->fetchField()
 		);
+	}
+
+	public function testGroupsTheUserAlreadyHasCannotBeRequested(): void {
+		$sysop = $this->getTestSysop()->getUser();
+
+		[ , $status ] = $this->submitAs( $this->getMutableTestUser()->getUser(), $this->newData( [
+			'for' => 'other',
+			'username' => $sysop->getName(),
+			'permissions' => [ 'sysop', 'bureaucrat' ],
+		] ) );
+
+		$this->assertStatusError( 'requestlocalpermissions-error-hasgroups', $status );
+		$this->assertSame( 0, $this->countRequests() );
+	}
+
+	public function testOnlyGroupsTheUserLacksCanBeRequested(): void {
+		[ , $status ] = $this->submitAs( $this->getMutableTestUser()->getUser(), $this->newData( [
+			'for' => 'other',
+			'username' => $this->getTestSysop()->getUser()->getName(),
+			'permissions' => [ 'bureaucrat' ],
+		] ) );
+
+		$this->assertStatusGood( $status );
+		$this->assertSame( 1, $this->countRequests() );
+	}
+
+	public function testGroupsTheUserLacksCannotBeRemoved(): void {
+		[ , $status ] = $this->submitAs( $this->getMutableTestUser()->getUser(), $this->newData( [
+			'action' => 'remove',
+			'permissions' => [ 'sysop' ],
+		] ) );
+
+		$this->assertStatusError( 'requestlocalpermissions-error-lacksgroups', $status );
+		$this->assertSame( 0, $this->countRequests() );
+	}
+
+	public function testGroupsTheUserHasCanBeRemoved(): void {
+		[ , $status ] = $this->submitAs( $this->getMutableTestUser()->getUser(), $this->newData( [
+			'for' => 'other',
+			'username' => $this->getTestSysop()->getUser()->getName(),
+			'action' => 'remove',
+			'permissions' => [ 'sysop' ],
+		] ) );
+
+		$this->assertStatusGood( $status );
+		$this->assertSame( 1, $this->countRequests() );
 	}
 
 	public function testUserMustExistOnTheWiki(): void {
@@ -272,5 +317,6 @@ class SpecialRequestLocalPermissionsTest extends SpecialPageTestBase {
 		$this->assertStringContainsString( '(logentry-requestlocalpermissions-request: ', $text );
 		$this->assertStringContainsString( "#$id</a>", $text );
 		$this->assertStringContainsString( 'RequestLocalPermissionsQueue/' . $id, $text );
+		$this->assertStringContainsString( '@' . WikiMap::getCurrentWikiId(), $text );
 	}
 }

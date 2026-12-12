@@ -108,6 +108,7 @@
 			"services": [
 				"MirahezeRequestsDatabaseService",
 				"ActorStoreFactory",
+				"UserGroupManagerFactory",
 				"RequestLocalPermissionsManager"
 			]
 		},

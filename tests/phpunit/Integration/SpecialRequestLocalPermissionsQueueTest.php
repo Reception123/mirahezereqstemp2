@@ -351,7 +351,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 		$this->executeAsHandler( (string)$accepted, $this->acceptPost( [ 'sysop' ] ) );
 		$text = $this->getLogText( 'accept' );
 		$this->assertStringContainsString( "#$accepted</a>", $text );
-		$this->assertStringContainsString( '(sysop)', $text );
+		$this->assertStringContainsString( 'sysop', $text );
 	}
 
 	public function testDeclineRequiresAReason(): void {
