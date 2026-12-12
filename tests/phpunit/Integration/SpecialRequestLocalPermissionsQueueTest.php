@@ -191,7 +191,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 			$this->getMutableTestUser()->getUser(),
 			[ 'request_permissions' => 'sysop', 'request_link' => $link ]
 		);
-		$requestLink = '[[m:Special:RequestLocalPermissionsQueue/' . $id . '|Requested]]';
+		$requestLink = 'Per [[m:Special:RequestLocalPermissionsQueue/' . $id . '|Request]]';
 		$this->mockAssignmentService(
 			[ 'add' => [ 'sysop' ], 'remove' => [] ],
 			function ( $service ) use ( $requestLink, $expected ): void {
@@ -340,7 +340,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 						$expiries['sysop'] !== null &&
 						$expiries['sysop'] === $expiries['bureaucrat']
 					),
-					$this->stringContains( '[[m:Special:RequestLocalPermissionsQueue/' . $id . '|Requested]]' )
+					$this->stringContains( 'Per [[m:Special:RequestLocalPermissionsQueue/' . $id . '|Request]]' )
 				)->willReturn( [ [ 'sysop', 'bureaucrat' ], [] ] );
 			}
 		);
