@@ -48,7 +48,7 @@
 	],
 	"LogActionsHandlers": {
 		"requestaccount/*": "MediaWiki\\Logging\\LogFormatter",
-		"requestlocalpermissions/*": "MediaWiki\\Logging\\LogFormatter"
+		"requestlocalpermissions/*": "Miraheze\\MirahezeRequests\\Logging\\RequestLocalPermissionsLogFormatter"
 	},
 	"LogHeaders": {
 		"requestaccount": "requestaccount-log-header",
@@ -108,6 +108,7 @@
 			"services": [
 				"MirahezeRequestsDatabaseService",
 				"ActorStoreFactory",
+				"UserGroupManagerFactory",
 				"RequestLocalPermissionsManager"
 			]
 		},

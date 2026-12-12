@@ -7,6 +7,7 @@ namespace Miraheze\MirahezeRequests\Tests\Integration;
 use MediaWiki\Context\DerivativeContext;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Exception\UserNotLoggedIn;
+use MediaWiki\Logging\DatabaseLogEntry;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Request\FauxRequest;
 use MediaWiki\SpecialPage\SpecialPage;
@@ -199,7 +200,6 @@ class SpecialRequestLocalPermissionsTest extends SpecialPageTestBase {
 		[ , $status ] = $this->submitAs( $this->getMutableTestUser()->getUser(), $this->newData( [
 			'for' => 'other',
 			'username' => $target->getName(),
-			'action' => 'remove',
 		] ) );
 
 		$this->assertStatusGood( $status );
@@ -211,6 +211,52 @@ class SpecialRequestLocalPermissionsTest extends SpecialPageTestBase {
 				->caller( __METHOD__ )
 				->fetchField()
 		);
+	}
+
+	public function testGroupsTheUserAlreadyHasCannotBeRequested(): void {
+		$sysop = $this->getTestSysop()->getUser();
+
+		[ , $status ] = $this->submitAs( $this->getMutableTestUser()->getUser(), $this->newData( [
+			'for' => 'other',
+			'username' => $sysop->getName(),
+			'permissions' => [ 'sysop', 'bureaucrat' ],
+		] ) );
+
+		$this->assertStatusError( 'requestlocalpermissions-error-hasgroups', $status );
+		$this->assertSame( 0, $this->countRequests() );
+	}
+
+	public function testOnlyGroupsTheUserLacksCanBeRequested(): void {
+		[ , $status ] = $this->submitAs( $this->getMutableTestUser()->getUser(), $this->newData( [
+			'for' => 'other',
+			'username' => $this->getTestSysop()->getUser()->getName(),
+			'permissions' => [ 'bureaucrat' ],
+		] ) );
+
+		$this->assertStatusGood( $status );
+		$this->assertSame( 1, $this->countRequests() );
+	}
+
+	public function testGroupsTheUserLacksCannotBeRemoved(): void {
+		[ , $status ] = $this->submitAs( $this->getMutableTestUser()->getUser(), $this->newData( [
+			'action' => 'remove',
+			'permissions' => [ 'sysop' ],
+		] ) );
+
+		$this->assertStatusError( 'requestlocalpermissions-error-lacksgroups', $status );
+		$this->assertSame( 0, $this->countRequests() );
+	}
+
+	public function testGroupsTheUserHasCanBeRemoved(): void {
+		[ , $status ] = $this->submitAs( $this->getMutableTestUser()->getUser(), $this->newData( [
+			'for' => 'other',
+			'username' => $this->getTestSysop()->getUser()->getName(),
+			'action' => 'remove',
+			'permissions' => [ 'sysop' ],
+		] ) );
+
+		$this->assertStatusGood( $status );
+		$this->assertSame( 1, $this->countRequests() );
 	}
 
 	public function testUserMustExistOnTheWiki(): void {
@@ -246,19 +292,31 @@ class SpecialRequestLocalPermissionsTest extends SpecialPageTestBase {
 		$this->assertSame( 2, $this->countRequests() );
 	}
 
-	public function testSubmissionIsLogged(): void {
-		$requester = $this->getMutableTestUser()->getUser();
+	public function testSubmissionIsLoggedWithALinkToTheRequest(): void {
+		$this->submitAs( $this->getMutableTestUser()->getUser(), $this->newData() );
+		$id = (int)$this->getDb()->newSelectQueryBuilder()
+			->select( 'MAX(request_id)' )
+			->from( 'localpermissions_requests' )
+			->caller( __METHOD__ )
+			->fetchField();
 
-		$this->submitAs( $requester, $this->newData() );
+		$row = $this->getDb()->newSelectQueryBuilder()
+			->queryInfo( DatabaseLogEntry::getSelectQueryData() )
+			->where( [ 'log_type' => 'requestlocalpermissions', 'log_action' => 'request' ] )
+			->caller( __METHOD__ )
+			->fetchRow();
+		$this->assertNotFalse( $row );
 
-		$this->assertSame(
-			1,
-			(int)$this->getDb()->newSelectQueryBuilder()
-				->select( 'COUNT(*)' )
-				->from( 'logging' )
-				->where( [ 'log_type' => 'requestlocalpermissions', 'log_action' => 'request' ] )
-				->caller( __METHOD__ )
-				->fetchField()
-		);
+		$formatter = $this->getServiceContainer()->getLogFormatterFactory()
+			->newFromEntry( DatabaseLogEntry::newFromRow( $row ) );
+		$context = new DerivativeContext( RequestContext::getMain() );
+		$context->setLanguage( 'qqx' );
+		$formatter->setContext( $context );
+		$text = $formatter->getActionText();
+
+		$this->assertStringContainsString( '(logentry-requestlocalpermissions-request: ', $text );
+		$this->assertStringContainsString( "#$id</a>", $text );
+		$this->assertStringContainsString( 'RequestLocalPermissionsQueue/' . $id, $text );
+		$this->assertStringContainsString( '@' . WikiMap::getCurrentWikiId(), $text );
 	}
 }

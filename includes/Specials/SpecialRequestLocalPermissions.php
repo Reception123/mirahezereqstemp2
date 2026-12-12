@@ -13,6 +13,7 @@ use MediaWiki\Message\Message;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Status\Status;
 use MediaWiki\User\ActorStoreFactory;
+use MediaWiki\User\UserGroupManagerFactory;
 use MediaWiki\WikiMap\WikiMap;
 use Miraheze\MirahezeRequests\ConfigNames;
 use Miraheze\MirahezeRequests\FieldValidator;
@@ -28,6 +29,7 @@ class SpecialRequestLocalPermissions extends SpecialRequest {
 	public function __construct(
 		MirahezeRequestsDatabaseService $dbService,
 		private readonly ActorStoreFactory $actorStoreFactory,
+		private readonly UserGroupManagerFactory $userGroupManagerFactory,
 		private readonly RequestLocalPermissionsManager $requestManager,
 	) {
 		parent::__construct( 'LocalPermissions', 'request-localpermissions', $dbService );
@@ -175,6 +177,20 @@ class SpecialRequestLocalPermissions extends SpecialRequest {
 
 		$data['username'] = $target->getName();
 
+		$grant = $data['action'] === 'grant';
+		$current = $this->userGroupManagerFactory->getUserGroupManager( $data['wiki'] )->getUserGroups( $target );
+		$invalid = $grant ?
+			array_intersect( $data['permissions'], $current ) :
+			array_diff( $data['permissions'], $current );
+		if ( $invalid ) {
+			return Status::newFatal(
+				$grant ? 'requestlocalpermissions-error-hasgroups' : 'requestlocalpermissions-error-lacksgroups',
+				$data['username'],
+				$this->getLanguage()->commaList( array_map( $this->getLanguage()->getGroupName( ... ), $invalid ) ),
+				count( $invalid )
+			);
+		}
+
 		if ( $this->requestManager->hasOpenRequest(
 			$data['wiki'], $data['username'], implode( ',', $data['permissions'] ), $data['action']
 		) ) {
@@ -191,8 +207,8 @@ class SpecialRequestLocalPermissions extends SpecialRequest {
 		$logEntry->setTarget( SpecialPage::getTitleFor( 'RequestLocalPermissionsQueue', (string)$this->requestId ) );
 		$logEntry->setComment( $data['reason'] );
 		$logEntry->setParameters( [
-			'4::requestTarget' => $data['username'],
-			'5::wiki' => $data['wiki'],
+			'4:request-link:requestID' => $this->requestId,
+			'5::requestTarget' => $data['username'] . '@' . $data['wiki'],
 			'6::permissions' => implode( ', ', $data['permissions'] ),
 		] );
 		$logEntry->publish( $logEntry->insert() );

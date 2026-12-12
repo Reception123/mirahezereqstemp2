@@ -501,8 +501,8 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 		$logEntry->setTarget( $this->getRequestTitle() );
 		$logEntry->setComment( $comment );
 		$logEntry->setParameters( [
-			'4::requestTarget' => $this->requestManager->getUsername(),
-			'5::wiki' => $this->requestManager->getWiki(),
+			'4:request-link:requestID' => $this->requestManager->getId(),
+			'5::requestTarget' => $this->requestManager->getUsername() . '@' . $this->requestManager->getWiki(),
 			'6::permissions' => implode( ', ', $groups ),
 		] );
 		$logEntry->publish( $logEntry->insert() );
