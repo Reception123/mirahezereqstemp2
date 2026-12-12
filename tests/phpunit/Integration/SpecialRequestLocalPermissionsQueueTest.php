@@ -331,7 +331,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 			[ 'add' => [ 'sysop', 'bureaucrat' ], 'remove' => [] ],
 			function ( $service ) use ( $target, $handler, $id ): void {
 				$service->expects( $this->once() )->method( 'saveChangesToUserGroups' )->with(
-					$this->callback( fn ( $performer ) => $performer->getUser()->equals( $handler ) ),
+					$this->callback( static fn ( $performer ) => $performer->getUser()->equals( $handler ) ),
 					$this->callback( static fn ( $user ) => $user->equals( $target ) ),
 					[ 'sysop', 'bureaucrat' ],
 					[],
@@ -538,7 +538,7 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 		$id = $this->newRequest( $this->getMutableTestUser()->getUser() );
 		$this->mockAssignmentService(
 			[ 'add' => [ 'sysop', 'bureaucrat' ], 'remove' => [] ],
-			function ( $service ): void {
+			static function ( $service ): void {
 				$service->method( 'saveChangesToUserGroups' )
 					->willThrowException( new RuntimeException( 'Remote wiki down' ) );
 			}
