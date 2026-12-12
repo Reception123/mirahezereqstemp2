@@ -203,11 +203,17 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 				'raw' => true,
 				'section' => 'handling',
 			],
-			'handle-summary' => [
-				'type' => 'info',
-				'default' => $this->getSummary(),
-				'raw' => true,
+			'submit-accept-groups' => [
+				'type' => 'multiselect',
+				'label-message' => [
+					'requestlocalpermissions-label-accept-groups-' . $this->requestManager->getAction(),
+					$this->requestManager->getUsername(),
+					$this->requestManager->getWiki(),
+				],
+				'options-messages' => $this->getRequestedGroupOptions(),
+				'default' => $this->requestManager->getPermissions(),
 				'section' => 'handling',
+				'validation-callback' => $this->isValidGroups( ... ),
 			],
 		];
 
@@ -224,7 +230,7 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 		return $formDescriptor + $handling + [
 			'submit-accept' => [
 				'type' => 'submit',
-				'buttonlabel-message' => 'requestlocalpermissions-label-accept',
+				'buttonlabel-message' => 'requestlocalpermissions-label-accept-' . $this->requestManager->getAction(),
 				'section' => 'handling',
 			],
 			'submit-decline-reason' => [
@@ -244,21 +250,23 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 	}
 
 	/**
-	 * Exactly which groups approving will add to or remove from the user.
+	 * @return non-empty-array<string,string> Group names by the key of their label message
 	 */
-	private function getSummary(): string {
-		$language = $this->context->getLanguage();
-		$groups = array_map(
-			static fn ( string $group ): string => $language->getGroupName( $group ) . " ($group)",
-			$this->requestManager->getPermissions()
-		);
+	private function getRequestedGroupOptions(): array {
+		$options = [];
+		foreach ( $this->requestManager->getPermissions() as $group ) {
+			$options["group-$group"] = $group;
+		}
 
-		return $this->context->msg(
-			'requestlocalpermissions-info-' . $this->requestManager->getAction(),
-			$language->commaList( $groups ),
-			$this->requestManager->getUsername(),
-			$this->requestManager->getWiki()
-		)->escaped();
+		return $options;
+	}
+
+	private function isValidGroups( ?array $groups, array $alldata ): Message|true {
+		if ( isset( $alldata['submit-accept'] ) && !$groups ) {
+			return $this->context->msg( 'htmlform-required' );
+		}
+
+		return true;
 	}
 
 	/**
@@ -309,7 +317,7 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 	}
 
 	/**
-	 * The reason recorded in the rights logs, linking to the request.
+	 * The reason recorded in the rights logs, linking to the request as a wikilink.
 	 * The message can be changed on the wiki.
 	 */
 	private function getDefaultAcceptReason(): string {
@@ -317,7 +325,7 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 
 		return $this->context->msg(
 			$link === null ? 'requestlocalpermissions-reason-default' : 'requestlocalpermissions-reason-default-link',
-			$this->requestManager->getRequestUrl(),
+			(string)$this->requestManager->getId(),
 			(string)$link
 		)->inContentLanguage()->text();
 	}
@@ -382,7 +390,10 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 		}
 
 		if ( isset( $formData['submit-accept'] ) ) {
-			return $this->accept( trim( $formData['submit-accept-duration'] ?? '' ) );
+			return $this->accept(
+				$formData['submit-accept-groups'],
+				trim( $formData['submit-accept-duration'] ?? '' )
+			);
 		}
 
 		if ( isset( $formData['submit-decline'] ) ) {
@@ -396,11 +407,10 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 	 * Changes the groups from the central wiki, as Special:UserRights does,
 	 * so the change is logged there as well as on the target wiki.
 	 */
-	private function accept( string $duration ): Status|true {
+	private function accept( array $groups, string $duration ): Status|true {
 		$authority = $this->context->getAuthority();
 		$wiki = $this->requestManager->getWiki();
 		$username = $this->requestManager->getUsername();
-		$groups = $this->requestManager->getPermissions();
 		$grant = $this->requestManager->getAction() === 'grant';
 
 		$target = $this->actorStoreFactory->getUserIdentityLookup( $wiki )->getUserIdentityByName( $username );
@@ -447,7 +457,12 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 			}
 		}
 
-		$this->finish( 'accept', 'requestlocalpermissions-comment-accepted', '' );
+		$this->finish(
+			'accept',
+			$this->context->msg( 'requestlocalpermissions-comment-accepted', implode( ', ', $groups ) ),
+			'',
+			$groups
+		);
 
 		return true;
 	}
@@ -457,7 +472,12 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 			return Status::newFatal( 'mirahezerequests-status-conflict' );
 		}
 
-		$this->finish( 'decline', 'requestlocalpermissions-comment-declined', $reason );
+		$this->finish(
+			'decline',
+			$this->context->msg( 'requestlocalpermissions-comment-declined', $reason ),
+			$reason,
+			$this->requestManager->getPermissions()
+		);
 
 		return true;
 	}
@@ -465,17 +485,17 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 	/**
 	 * Records the outcome as a comment, as a log entry and as a notification.
 	 */
-	private function finish( string $subtype, string $commentMessage, string $reason ): void {
+	private function finish( string $subtype, Message $message, string $reason, array $groups ): void {
 		$user = $this->context->getUser();
-		$comment = $this->context->msg( $commentMessage, $reason )->inContentLanguage()->text();
+		$comment = $message->inContentLanguage()->text();
 
 		$this->requestManager->addComment( $comment, $user );
-		$this->log( $subtype, $reason );
+		$this->log( $subtype, $reason, $groups );
 		$this->requestManager->sendNotification( $comment, 'requestlocalpermissions-request-status-update', $user );
 		$this->redirectToRequest();
 	}
 
-	private function log( string $subtype, string $comment ): void {
+	private function log( string $subtype, string $comment, array $groups ): void {
 		$logEntry = new ManualLogEntry( 'requestlocalpermissions', $subtype );
 		$logEntry->setPerformer( $this->context->getUser() );
 		$logEntry->setTarget( $this->getRequestTitle() );
@@ -483,7 +503,7 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 		$logEntry->setParameters( [
 			'4::requestTarget' => $this->requestManager->getUsername(),
 			'5::wiki' => $this->requestManager->getWiki(),
-			'6::permissions' => implode( ', ', $this->requestManager->getPermissions() ),
+			'6::permissions' => implode( ', ', $groups ),
 		] );
 		$logEntry->publish( $logEntry->insert() );
 	}

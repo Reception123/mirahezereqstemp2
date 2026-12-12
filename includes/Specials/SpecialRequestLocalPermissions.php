@@ -62,7 +62,7 @@ class SpecialRequestLocalPermissions extends SpecialRequest {
 	protected function getFormFields(): array {
 		$permissions = [];
 		foreach ( $this->getConfig()->get( ConfigNames::LocalPermissions ) as $permission ) {
-			$permissions[$this->getLanguage()->getGroupName( $permission )] = $permission;
+			$permissions["group-$permission"] = $permission;
 		}
 
 		return [
@@ -104,7 +104,7 @@ class SpecialRequestLocalPermissions extends SpecialRequest {
 			'permissions' => [
 				'type' => 'multiselect',
 				'label-message' => 'requestlocalpermissions-permissions',
-				'options' => $permissions,
+				'options-messages' => $permissions,
 				'required' => true,
 			],
 			'link' => [
