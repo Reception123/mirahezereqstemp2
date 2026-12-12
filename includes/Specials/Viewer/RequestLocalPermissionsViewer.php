@@ -504,6 +504,7 @@ class RequestLocalPermissionsViewer extends RequestViewer {
 			'4::requestTarget' => $this->requestManager->getUsername(),
 			'5::wiki' => $this->requestManager->getWiki(),
 			'6::permissions' => implode( ', ', $groups ),
+			'7:request-link:requestID' => $this->requestManager->getId(),
 		] );
 		$logEntry->publish( $logEntry->insert() );
 	}

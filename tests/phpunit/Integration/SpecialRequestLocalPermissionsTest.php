@@ -7,6 +7,7 @@ namespace Miraheze\MirahezeRequests\Tests\Integration;
 use MediaWiki\Context\DerivativeContext;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Exception\UserNotLoggedIn;
+use MediaWiki\Logging\DatabaseLogEntry;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Request\FauxRequest;
 use MediaWiki\SpecialPage\SpecialPage;
@@ -246,19 +247,30 @@ class SpecialRequestLocalPermissionsTest extends SpecialPageTestBase {
 		$this->assertSame( 2, $this->countRequests() );
 	}
 
-	public function testSubmissionIsLogged(): void {
-		$requester = $this->getMutableTestUser()->getUser();
+	public function testSubmissionIsLoggedWithALinkToTheRequest(): void {
+		$this->submitAs( $this->getMutableTestUser()->getUser(), $this->newData() );
+		$id = (int)$this->getDb()->newSelectQueryBuilder()
+			->select( 'MAX(request_id)' )
+			->from( 'localpermissions_requests' )
+			->caller( __METHOD__ )
+			->fetchField();
 
-		$this->submitAs( $requester, $this->newData() );
+		$row = $this->getDb()->newSelectQueryBuilder()
+			->queryInfo( DatabaseLogEntry::getSelectQueryData() )
+			->where( [ 'log_type' => 'requestlocalpermissions', 'log_action' => 'request' ] )
+			->caller( __METHOD__ )
+			->fetchRow();
+		$this->assertNotFalse( $row );
 
-		$this->assertSame(
-			1,
-			(int)$this->getDb()->newSelectQueryBuilder()
-				->select( 'COUNT(*)' )
-				->from( 'logging' )
-				->where( [ 'log_type' => 'requestlocalpermissions', 'log_action' => 'request' ] )
-				->caller( __METHOD__ )
-				->fetchField()
-		);
+		$formatter = $this->getServiceContainer()->getLogFormatterFactory()
+			->newFromEntry( DatabaseLogEntry::newFromRow( $row ) );
+		$context = new DerivativeContext( RequestContext::getMain() );
+		$context->setLanguage( 'qqx' );
+		$formatter->setContext( $context );
+		$text = $formatter->getActionText();
+
+		$this->assertStringContainsString( '(logentry-requestlocalpermissions-request: ', $text );
+		$this->assertStringContainsString( "#$id</a>", $text );
+		$this->assertStringContainsString( 'RequestLocalPermissionsQueue/' . $id, $text );
 	}
 }

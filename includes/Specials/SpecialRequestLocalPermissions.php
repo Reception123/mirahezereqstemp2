@@ -194,6 +194,7 @@ class SpecialRequestLocalPermissions extends SpecialRequest {
 			'4::requestTarget' => $data['username'],
 			'5::wiki' => $data['wiki'],
 			'6::permissions' => implode( ', ', $data['permissions'] ),
+			'7:request-link:requestID' => $this->requestId,
 		] );
 		$logEntry->publish( $logEntry->insert() );
 

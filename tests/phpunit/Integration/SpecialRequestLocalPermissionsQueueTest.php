@@ -4,7 +4,10 @@ declare( strict_types = 1 );
 
 namespace Miraheze\MirahezeRequests\Tests\Integration;
 
+use MediaWiki\Context\DerivativeContext;
+use MediaWiki\Context\RequestContext;
 use MediaWiki\Exception\PermissionsError;
+use MediaWiki\Logging\DatabaseLogEntry;
 use MediaWiki\Request\FauxRequest;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\User\UserGroupAssignmentService;
@@ -52,6 +55,23 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 	/** @param string[] $groups */
 	private function acceptPost( array $groups, array $extra = [] ): array {
 		return [ 'wpsubmit-accept' => 1, 'wpsubmit-accept-groups' => $groups ] + $extra;
+	}
+
+	private function getLogText( string $action ): string {
+		$row = $this->getDb()->newSelectQueryBuilder()
+			->queryInfo( DatabaseLogEntry::getSelectQueryData() )
+			->where( [ 'log_type' => 'requestlocalpermissions', 'log_action' => $action ] )
+			->caller( __METHOD__ )
+			->fetchRow();
+		$this->assertNotFalse( $row );
+
+		$formatter = $this->getServiceContainer()->getLogFormatterFactory()
+			->newFromEntry( DatabaseLogEntry::newFromRow( $row ) );
+		$context = new DerivativeContext( RequestContext::getMain() );
+		$context->setLanguage( 'qqx' );
+		$formatter->setContext( $context );
+
+		return $formatter->getActionText();
 	}
 
 	private function getRequestStatus( int $id ): string {
@@ -309,6 +329,29 @@ class SpecialRequestLocalPermissionsQueueTest extends SpecialPageTestBase {
 			SpecialPage::getTitleFor( 'RequestLocalPermissionsQueue', (string)$id )->getFullURL(),
 			$response->getHeader( 'Location' )
 		);
+	}
+
+	public function testHandlingIsLoggedWithALinkToTheRequest(): void {
+		$declined = $this->newRequest( $this->getMutableTestUser()->getUser() );
+		$this->executeAsHandler(
+			(string)$declined,
+			[ 'wpsubmit-decline' => 1, 'wpsubmit-decline-reason' => 'No' ]
+		);
+		$text = $this->getLogText( 'decline' );
+		$this->assertStringContainsString( "#$declined</a>", $text );
+		$this->assertStringContainsString( 'RequestLocalPermissionsQueue/' . $declined, $text );
+
+		$accepted = $this->newRequest( $this->getMutableTestUser()->getUser(), [ 'request_permissions' => 'sysop' ] );
+		$this->mockAssignmentService(
+			[ 'add' => [ 'sysop' ], 'remove' => [] ],
+			static function ( $service ): void {
+				$service->method( 'saveChangesToUserGroups' )->willReturn( [ [ 'sysop' ], [] ] );
+			}
+		);
+		$this->executeAsHandler( (string)$accepted, $this->acceptPost( [ 'sysop' ] ) );
+		$text = $this->getLogText( 'accept' );
+		$this->assertStringContainsString( "#$accepted</a>", $text );
+		$this->assertStringContainsString( '(sysop)', $text );
 	}
 
 	public function testDeclineRequiresAReason(): void {
